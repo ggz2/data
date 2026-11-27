@@ -125,29 +125,89 @@ def get_default_branch():
     return branch
 
 
+def tree_url(tree_sha, recursive):
+    url = f"{GITHUB_API}/git/trees/{quote(tree_sha, safe='')}"
+    return f"{url}?recursive=1" if recursive else url
+
+
+def collect_tree_files(tree_sha=None, initial_data=None):
+    files = set()
+    pending = [(tree_sha, "", initial_data)]
+
+    while pending:
+        current_sha, prefix, tree_data = pending.pop()
+        if tree_data is None:
+            tree_data = github_json(tree_url(current_sha, recursive=True))
+
+        if not isinstance(tree_data, dict) or not isinstance(tree_data.get("tree"), list):
+            raise RequestError(502, "The repository tree response was invalid.")
+
+        if tree_data.get("truncated"):
+            tree_data = github_json(tree_url(current_sha, recursive=False))
+            if (
+                not isinstance(tree_data, dict)
+                or not isinstance(tree_data.get("tree"), list)
+            ):
+                raise RequestError(502, "The repository tree response was invalid.")
+            if tree_data.get("truncated"):
+                raise RequestError(
+                    502,
+                    "A repository folder could not be read completely.",
+                )
+
+            for entry in tree_data["tree"]:
+                if not isinstance(entry, dict):
+                    continue
+                path = entry.get("path")
+                entry_type = entry.get("type")
+                if entry_type not in ("blob", "tree"):
+                    continue
+                if not isinstance(path, str) or not path:
+                    raise RequestError(502, "The repository tree response was invalid.")
+
+                full_path = f"{prefix}/{path}" if prefix else path
+                if entry_type == "blob":
+                    if path.rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS:
+                        files.add(full_path)
+                    continue
+
+                child_sha = entry.get("sha")
+                if not isinstance(child_sha, str) or not child_sha:
+                    raise RequestError(502, "The repository tree response was invalid.")
+                pending.append((child_sha, full_path, None))
+            continue
+
+        for entry in tree_data["tree"]:
+            if (
+                isinstance(entry, dict)
+                and entry.get("type") == "blob"
+                and isinstance(entry.get("path"), str)
+                and entry["path"].rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS
+            ):
+                path = entry["path"]
+                files.add(f"{prefix}/{path}" if prefix else path)
+
+    return files
+
+
 def get_media_files():
     now = time.monotonic()
     if _tree_cache["files"] is not None and _tree_cache["expires"] > now:
         return _tree_cache["files"]
 
     branch = get_default_branch()
-    tree_url = f"{GITHUB_API}/git/trees/{quote(branch, safe='')}?recursive=1"
-    tree_data = github_json(tree_url)
-    if not isinstance(tree_data, dict) or tree_data.get("truncated"):
-        raise RequestError(502, "The repository tree could not be read completely.")
-
-    tree = tree_data.get("tree")
-    if not isinstance(tree, list):
+    tree_data = github_json(tree_url(branch, recursive=True))
+    if not isinstance(tree_data, dict) or not isinstance(tree_data.get("tree"), list):
         raise RequestError(502, "The repository tree response was invalid.")
 
-    files = sorted(
-        entry["path"]
-        for entry in tree
-        if isinstance(entry, dict)
-        and entry.get("type") == "blob"
-        and isinstance(entry.get("path"), str)
-        and entry["path"].rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS
-    )
+    if tree_data.get("truncated"):
+        root_sha = tree_data.get("sha")
+        if not isinstance(root_sha, str) or not root_sha:
+            raise RequestError(502, "The repository tree response was invalid.")
+        files = sorted(collect_tree_files(root_sha, initial_data=tree_data))
+    else:
+        files = sorted(collect_tree_files(initial_data=tree_data))
+
     _tree_cache.update(files=files, expires=now + 30)
     return files
 
