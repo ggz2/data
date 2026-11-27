@@ -5,7 +5,7 @@
     {
       "username": "master",
       "password": "assets?",
-      "folders": ["assets", "editing", "tiktok", "screenshots", "gifs", "drawn"]
+      "folders": ["assets", "sounds", "tiktok", "screenshots", "gifs", "drawn", "music"]
     },
     {
       "username": "tiktok",
