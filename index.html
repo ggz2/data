@@ -824,12 +824,21 @@
         .filter(path => mediaExtensions.has(path.split(".").pop().toLowerCase()))
         .sort((a, b) => a.localeCompare(b));
 
+      const missingFolders = Array.isArray(data.missingFolders)
+        ? data.missingFolders.filter(path => typeof path === "string")
+        : [];
+
       activeFolder = "all";
 
       renderTabs();
       renderImages();
 
-      if (currentImages.length === 0) {
+      if (missingFolders.length > 0) {
+        const folderLabel = missingFolders.length === 1
+          ? "Assigned folder path was not found"
+          : "Assigned folder paths were not found";
+        showNotice(`${folderLabel}: ${missingFolders.join(", ")}. Check the account's folder settings.`);
+      } else if (currentImages.length === 0) {
         showNotice("No supported media files were found in this account's assigned folders.");
       }
 

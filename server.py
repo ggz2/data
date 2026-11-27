@@ -26,7 +26,7 @@ MEDIA_EXTENSIONS = {
     "opus", "png", "svg", "tif", "tiff", "wav", "webm", "webp",
 }
 _repo_cache = {"expires": 0, "branch": None}
-_tree_cache = {"expires": 0, "files": None}
+_tree_cache = {"expires": 0, "files": None, "directories": None}
 
 
 class RequestError(Exception):
@@ -98,6 +98,14 @@ def path_is_allowed(path, folders):
     )
 
 
+def missing_assigned_folders(folders, directories):
+    known_directories = set(directories)
+    return [
+        folder for folder in folders
+        if folder != "." and folder not in known_directories
+    ]
+
+
 def github_json(url):
     request = Request(
         url,
@@ -130,8 +138,9 @@ def tree_url(tree_sha, recursive):
     return f"{url}?recursive=1" if recursive else url
 
 
-def collect_tree_files(tree_sha=None, initial_data=None):
+def collect_tree_paths(tree_sha=None, initial_data=None):
     files = set()
+    directories = set()
     pending = [(tree_sha, "", initial_data)]
 
     while pending:
@@ -166,7 +175,9 @@ def collect_tree_files(tree_sha=None, initial_data=None):
                     raise RequestError(502, "The repository tree response was invalid.")
 
                 full_path = f"{prefix}/{path}" if prefix else path
-                if entry_type == "blob":
+                if entry_type == "tree":
+                    directories.add(full_path)
+                else:
                     if path.rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS:
                         files.add(full_path)
                     continue
@@ -178,22 +189,33 @@ def collect_tree_files(tree_sha=None, initial_data=None):
             continue
 
         for entry in tree_data["tree"]:
-            if (
-                isinstance(entry, dict)
-                and entry.get("type") == "blob"
-                and isinstance(entry.get("path"), str)
-                and entry["path"].rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                continue
+
+            path = entry["path"]
+            full_path = f"{prefix}/{path}" if prefix else path
+            if entry.get("type") == "tree":
+                directories.add(full_path)
+            elif (
+                entry.get("type") == "blob"
+                and path.rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS
             ):
-                path = entry["path"]
-                files.add(f"{prefix}/{path}" if prefix else path)
+                files.add(full_path)
 
-    return files
+    return files, directories
 
 
-def get_media_files():
+def get_project_tree():
     now = time.monotonic()
-    if _tree_cache["files"] is not None and _tree_cache["expires"] > now:
-        return _tree_cache["files"]
+    if (
+        _tree_cache["files"] is not None
+        and _tree_cache["directories"] is not None
+        and _tree_cache["expires"] > now
+    ):
+        return {
+            "files": _tree_cache["files"],
+            "directories": _tree_cache["directories"],
+        }
 
     branch = get_default_branch()
     tree_data = github_json(tree_url(branch, recursive=True))
@@ -204,12 +226,24 @@ def get_media_files():
         root_sha = tree_data.get("sha")
         if not isinstance(root_sha, str) or not root_sha:
             raise RequestError(502, "The repository tree response was invalid.")
-        files = sorted(collect_tree_files(root_sha, initial_data=tree_data))
+        files, directories = collect_tree_paths(root_sha, initial_data=tree_data)
     else:
-        files = sorted(collect_tree_files(initial_data=tree_data))
+        files, directories = collect_tree_paths(initial_data=tree_data)
 
-    _tree_cache.update(files=files, expires=now + 30)
-    return files
+    project_tree = {
+        "files": sorted(files),
+        "directories": sorted(directories),
+    }
+    _tree_cache.update(
+        files=project_tree["files"],
+        directories=project_tree["directories"],
+        expires=now + 30,
+    )
+    return project_tree
+
+
+def get_media_files():
+    return get_project_tree()["files"]
 
 
 def session_token(username, expires):
@@ -335,14 +369,21 @@ class GalleryHandler(BaseHTTPRequestHandler):
                 self.send_message(401, "Please log in to view media.")
                 return
             try:
+                project_tree = get_project_tree()
                 files = [
-                    path for path in get_media_files()
+                    path for path in project_tree["files"]
                     if path_is_allowed(path, user["folders"])
                 ]
             except RequestError as error:
                 self.send_message(error.status, error.message)
                 return
-            self.send_json(200, {"files": files})
+            missing_folders = missing_assigned_folders(
+                user["folders"], project_tree["directories"]
+            )
+            self.send_json(
+                200,
+                {"files": files, "missingFolders": missing_folders},
+            )
             return
 
         if route.startswith("/media/"):
