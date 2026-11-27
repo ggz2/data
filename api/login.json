@@ -5,7 +5,7 @@
     {
       "username": "demo",
       "password": "gallery123",
-      "folders": ["107", "assets"]
+      "folders": ["assets", "editing1", "editing2"]
     },
     {
       "username": "assets",
