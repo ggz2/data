@@ -309,14 +309,15 @@
       background-size: 16px 16px;
     }
 
-    .preview img {
+    .preview img,
+    .preview video {
       display: block;
       width: 100%;
       height: 100%;
       object-fit: contain;
     }
 
-    .image-expand {
+    .media-expand {
       display: grid;
       width: 100%;
       height: 100%;
@@ -328,7 +329,26 @@
       cursor: zoom-in;
     }
 
-    .image-expand:hover { background: transparent; }
+    .media-expand:hover { background: transparent; }
+
+    .audio-placeholder {
+      display: grid;
+      width: 100%;
+      height: 100%;
+      align-content: center;
+      justify-items: center;
+      gap: 8px;
+      background: var(--soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .audio-placeholder span:first-child {
+      font-size: 42px;
+      font-weight: 400;
+      line-height: 1;
+    }
 
     .image-fallback {
       display: none;
@@ -351,9 +371,9 @@
     }
 
     .image-modal {
-      width: min(1000px, calc(100vw - 32px));
-      max-width: none;
-      max-height: calc(100svh - 32px);
+      width: fit-content;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100svh - 24px);
       padding: 0;
       overflow: hidden;
       border: 1px solid rgb(255 255 255 / 30%);
@@ -370,18 +390,33 @@
 
     .modal-preview {
       display: grid;
-      height: min(72svh, 760px);
-      min-height: 220px;
+      width: fit-content;
+      max-width: calc(100vw - 32px);
+      max-height: calc(100svh - 96px);
       place-items: center;
       overflow: hidden;
       background: #f2f3ef;
     }
 
-    .modal-preview img {
+    .modal-preview > img,
+    .modal-preview > video {
       display: block;
-      max-width: 100%;
-      max-height: 100%;
+      width: auto;
+      height: auto;
+      max-width: calc(100vw - 56px);
+      max-height: calc(100svh - 112px);
       object-fit: contain;
+    }
+
+    .modal-preview.audio-preview {
+      width: min(480px, calc(100vw - 32px));
+      min-height: 200px;
+      padding: 28px;
+    }
+
+    .modal-preview > audio {
+      width: min(420px, calc(100vw - 88px));
+      max-width: 100%;
     }
 
     .modal-close {
@@ -479,7 +514,7 @@
       <p class="eyebrow">Demo access</p>
       <div class="login-heading">
         <h1 id="login-title">Welcome back</h1>
-        <p class="login-copy">Sign in to browse the project images.</p>
+      <p class="login-copy">Sign in to browse the project media.</p>
       </div>
       <form class="login-form" id="login-form">
         <div class="login-field">
@@ -512,32 +547,30 @@
 
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">A little window into your project</p>
-      <h1 id="page-title">Your images,<br>all in one place.</h1>
-      <p>Browse image files from across the project. Choose a folder tab to narrow the gallery.</p>
+      <h1 id="page-title">Your media,<br>all in one place.</h1>
+      <p>Browse images, videos, and audio files. Choose a folder tab to narrow the gallery.</p>
     </section>
 
     <div class="notice" id="notice" role="status" aria-live="polite"></div>
 
     <section class="toolbar" aria-label="Gallery controls">
       <div>
-        <h2 class="result-title">Project images</h2>
+        <h2 class="result-title">Project media</h2>
         <span class="result-count" id="result-count">Scanning project folders…</span>
       </div>
       <button id="refresh-button" type="button">Refresh</button>
     </section>
 
-    <nav class="folder-tabs" id="folder-tabs" aria-label="Filter images by folder"></nav>
-    <section class="gallery" id="gallery" aria-label="Project images"></section>
+    <nav class="folder-tabs" id="folder-tabs" aria-label="Filter media by folder"></nav>
+    <section class="gallery" id="gallery" aria-label="Project media"></section>
     <div class="empty visible" id="empty" role="status">Scanning project folders…</div>
 
-    <footer>Showing images found in the project folders.</footer>
+    <footer>Showing supported media found in the project folders.</footer>
   </main>
 
-  <dialog class="image-modal" id="image-modal" aria-label="Expanded image preview">
-    <button class="modal-close" id="modal-close" type="button" aria-label="Close image preview">×</button>
-    <div class="modal-preview">
-      <img id="modal-image" alt="">
-    </div>
+  <dialog class="image-modal" id="image-modal" aria-label="Expanded media preview">
+    <button class="modal-close" id="modal-close" type="button" aria-label="Close media preview">×</button>
+    <div class="modal-preview" id="modal-preview"></div>
     <div class="modal-footer">
       <a class="modal-api-link" id="modal-api-link" href="#" target="_blank" rel="noopener noreferrer">Open GitHub API ↗</a>
     </div>
@@ -550,7 +583,7 @@
   const loginMessage = document.querySelector("#login-message");
   const galleryApp = document.querySelector("#gallery-app");
   const imageModal = document.querySelector("#image-modal");
-  const modalImage = document.querySelector("#modal-image");
+  const modalPreview = document.querySelector("#modal-preview");
   const modalClose = document.querySelector("#modal-close");
   const modalApiLink = document.querySelector("#modal-api-link");
   const notice = document.querySelector("#notice");
@@ -573,18 +606,49 @@
     "jpeg", "jpg", "png", "svg", "tif",
     "tiff", "webp"
   ]);
+  const videoExtensions = new Set([
+    "3gp", "m4v", "mov", "mp4", "ogv", "webm"
+  ]);
+  const audioExtensions = new Set([
+    "aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"
+  ]);
+  const mediaExtensions = new Set([
+    ...imageExtensions,
+    ...videoExtensions,
+    ...audioExtensions
+  ]);
 
   function encodePath(path) {
     return path.split("/").map(encodeURIComponent).join("/");
   }
 
-  function openImage(path, src) {
+  function mediaType(path) {
+    const extension = path.split(".").pop().toLowerCase();
+    if (imageExtensions.has(extension)) return "image";
+    if (videoExtensions.has(extension)) return "video";
+    if (audioExtensions.has(extension)) return "audio";
+    return null;
+  }
+
+  function openMedia(path, src, type) {
     const apiUrl = new URL(
       `https://api.github.com/repos/${OWNER}/${REPO}/contents/${encodePath(path)}`
     );
     apiUrl.searchParams.set("ref", activeBranch);
-    modalImage.src = src;
-    modalImage.alt = `Expanded image from ${folderFor(path)}`;
+
+    const player = document.createElement(type === "image" ? "img" : type);
+    player.src = src;
+    if (type === "image") {
+      player.alt = `Expanded image from ${folderFor(path)}`;
+    } else {
+      player.controls = true;
+      player.preload = "metadata";
+      player.setAttribute("aria-label", `${type === "video" ? "Video" : "Audio"} from ${folderFor(path)}`);
+      if (type === "video") player.playsInline = true;
+    }
+
+    modalPreview.classList.toggle("audio-preview", type === "audio");
+    modalPreview.replaceChildren(player);
     modalApiLink.href = apiUrl.href;
     imageModal.showModal();
   }
@@ -609,38 +673,62 @@
   function makeCard(path) {
     const card = document.createElement("article");
     card.className = "card";
+    const type = mediaType(path);
+    const src = new URL(
+      encodePath(path),
+      new URL(".", window.location.href)
+    ).href;
 
     const preview = document.createElement("div");
     preview.className = "preview";
 
     const expandButton = document.createElement("button");
-    expandButton.className = "image-expand";
+    expandButton.className = "media-expand";
     expandButton.type = "button";
-    expandButton.setAttribute("aria-label", `Expand image from ${folderFor(path)}`);
-
-    const img = document.createElement("img");
-
-    // Resolve images relative to the website location.
-    img.src = new URL(
-      encodePath(path),
-      new URL(".", window.location.href)
-    ).href;
-
-    img.alt = `Image in ${folderFor(path)}`;
-    img.loading = "lazy";
-    img.decoding = "async";
-
-    expandButton.append(img);
-    expandButton.addEventListener("click", () => openImage(path, img.src));
+    expandButton.setAttribute(
+      "aria-label",
+      `Open ${type} from ${folderFor(path)}`
+    );
 
     const fallback = document.createElement("span");
     fallback.className = "image-fallback";
-    fallback.textContent = "This image could not be previewed.";
+    fallback.textContent = "This media file could not be previewed.";
 
-    img.addEventListener("error", () => {
-      expandButton.style.display = "none";
-      fallback.style.display = "block";
-    }, { once: true });
+    if (type === "image") {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = `Image in ${folderFor(path)}`;
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.addEventListener("error", () => {
+        expandButton.style.display = "none";
+        fallback.style.display = "block";
+      }, { once: true });
+      expandButton.append(img);
+    } else if (type === "video") {
+      const video = document.createElement("video");
+      video.src = src;
+      video.muted = true;
+      video.preload = "metadata";
+      video.playsInline = true;
+      video.addEventListener("error", () => {
+        expandButton.style.display = "none";
+        fallback.style.display = "block";
+      }, { once: true });
+      expandButton.append(video);
+    } else {
+      const audioPlaceholder = document.createElement("div");
+      audioPlaceholder.className = "audio-placeholder";
+      const note = document.createElement("span");
+      note.setAttribute("aria-hidden", "true");
+      note.textContent = "♫";
+      const label = document.createElement("span");
+      label.textContent = "Audio file";
+      audioPlaceholder.append(note, label);
+      expandButton.append(audioPlaceholder);
+    }
+
+    expandButton.addEventListener("click", () => openMedia(path, src, type));
 
     preview.append(expandButton, fallback);
 
@@ -703,11 +791,11 @@
     gallery.replaceChildren(...images.map(makeCard));
 
     resultCount.textContent =
-      `${images.length} ${images.length === 1 ? "image" : "images"}`;
+      `${images.length} ${images.length === 1 ? "media file" : "media files"}`;
 
     empty.textContent = currentImages.length
-      ? "There are no images in this folder."
-      : "No images were found in the project folders.";
+      ? "There are no supported media files in this folder."
+      : "No supported media files were found in the project folders.";
 
     empty.classList.toggle("visible", images.length === 0);
   }
@@ -750,7 +838,7 @@
 
       const repoData = await repoResponse.json();
       const branch = repoData.default_branch;
-  activeBranch = branch;
+      activeBranch = branch;
 
       // Retrieve the complete repository file tree.
       const treeResponse = await fetch(
@@ -785,7 +873,7 @@
 
           const extension = path.split(".").pop().toLowerCase();
 
-          return correctFolder && imageExtensions.has(extension);
+          return correctFolder && mediaExtensions.has(extension);
         })
         .map(file => file.path)
         .sort((a, b) => a.localeCompare(b));
@@ -797,7 +885,7 @@
 
       if (currentImages.length === 0) {
         showNotice(
-          "No supported images were found inside assets/ or folda1/."
+          "No supported images, videos, or audio files were found inside assets/ or folda1/."
         );
       }
 
@@ -805,7 +893,7 @@
       if (error.name !== "AbortError") {
         showNotice(error.message, "error");
         resultCount.textContent = "Could not scan project folders";
-        empty.textContent = "The gallery could not retrieve the images.";
+        empty.textContent = "The gallery could not retrieve the media files.";
       }
 
     } finally {
@@ -821,6 +909,10 @@
   modalClose.addEventListener("click", () => imageModal.close());
   imageModal.addEventListener("click", event => {
     if (event.target === imageModal) imageModal.close();
+  });
+  imageModal.addEventListener("close", () => {
+    const player = modalPreview.firstElementChild;
+    if (player && typeof player.pause === "function") player.pause();
   });
 
   loginForm.addEventListener("submit", async event => {
