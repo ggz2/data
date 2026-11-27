@@ -528,7 +528,7 @@
         <button id="login-button" type="submit">Log in</button>
         <p class="login-message" id="login-message" role="status" aria-live="polite"></p>
       </form>
-      <p class="demo-hint">Demo login: <code>demo</code> / <code>gallery123</code>. This is a visual demo only; the login information is public.</p>
+      <p class="demo-hint">Demo accounts: <code>demo</code> / <code>gallery123</code> (all folders) and <code>assets-only</code> / <code>assets123</code> (assets only). Credentials and folder rules are public; they only filter what this gallery displays.</p>
     </section>
   </main>
 
@@ -597,9 +597,11 @@
   let activeFolder = "all";
   let activeRequest = null;
   let activeBranch = "";
+  let allowedFolders = [];
 
   const OWNER = "ggz2";
   const REPO = "data";
+  const MEDIA_ROOTS = new Set(["assets", "folda1"]);
 
   const imageExtensions = new Set([
     "apng", "avif", "bmp", "gif", "ico",
@@ -667,6 +669,35 @@
 
     return parts.map((_, index) =>
       parts.slice(0, index + 1).join("/")
+    );
+  }
+
+  function getAllowedFolders(user) {
+    if (!Array.isArray(user.folders)) {
+      throw new Error("This account has no folder list. Add a folders array in login.json.");
+    }
+
+    const folders = user.folders.map(folder =>
+      typeof folder === "string" ? folder.trim().replace(/^\/+|\/+$/g, "") : ""
+    );
+    const invalidFolder = folders.some(folder => {
+      const parts = folder.split("/");
+      return !folder ||
+        folder.includes("\\") ||
+        !MEDIA_ROOTS.has(parts[0]) ||
+        parts.some(part => !part || part === "." || part === "..");
+    });
+
+    if (invalidFolder) {
+      throw new Error("Folder entries must be valid paths inside assets/ or folda1/.");
+    }
+
+    return [...new Set(folders)];
+  }
+
+  function isAllowedPath(path) {
+    return allowedFolders.some(folder =>
+      path.startsWith(`${folder}/`)
     );
   }
 
@@ -752,7 +783,7 @@
     ].sort((a, b) => a.localeCompare(b));
 
     const options = [
-      ["all", "All images"],
+      ["all", "All media"],
       ...folders.map(folder => [folder, folder])
     ];
 
@@ -860,20 +891,16 @@
 
       if (signal.aborted) return;
 
-      // Only search these two folders.
+      // Keep only supported media inside this user's assigned folders.
       currentImages = treeData.tree
         .filter(file => {
           if (file.type !== "blob") return false;
 
           const path = file.path;
 
-          const correctFolder =
-            path.startsWith("assets/") ||
-            path.startsWith("folda1/");
-
           const extension = path.split(".").pop().toLowerCase();
 
-          return correctFolder && mediaExtensions.has(extension);
+          return isAllowedPath(path) && mediaExtensions.has(extension);
         })
         .map(file => file.path)
         .sort((a, b) => a.localeCompare(b));
@@ -883,10 +910,10 @@
       renderTabs();
       renderImages();
 
-      if (currentImages.length === 0) {
-        showNotice(
-          "No supported images, videos, or audio files were found inside assets/ or folda1/."
-        );
+      if (allowedFolders.length === 0) {
+        showNotice("No folders are assigned to this account. Add folders to its entry in login.json.");
+      } else if (currentImages.length === 0) {
+        showNotice("No supported media files were found in this account's assigned folders.");
       }
 
     } catch (error) {
@@ -934,17 +961,18 @@
 
       const loginData = await response.json();
       const users = Array.isArray(loginData.users) ? loginData.users : [];
-      const validLogin = users.some(user =>
+      const matchedUser = users.find(user =>
         user.username === username && user.password === password
       );
 
-      if (!validLogin) {
+      if (!matchedUser) {
         loginMessage.textContent = "That username or password is incorrect.";
         document.querySelector("#login-password").value = "";
         document.querySelector("#login-password").focus();
         return;
       }
 
+      allowedFolders = getAllowedFolders(matchedUser);
       loginScreen.hidden = true;
       galleryApp.hidden = false;
       scanProject();

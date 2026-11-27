@@ -3,7 +3,13 @@
   "users": [
     {
       "username": "demo",
-      "password": "gallery123"
+      "password": "gallery123",
+      "folders": ["assets", "folda1"]
+    },
+    {
+      "username": "assets-only",
+      "password": "assets123",
+      "folders": ["assets"]
     }
   ]
 }
