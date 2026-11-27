@@ -21,9 +21,44 @@ COOKIE_NAME = "gallery_session"
 SESSION_TTL_SECONDS = 8 * 60 * 60
 GITHUB_API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 MEDIA_EXTENSIONS = {
-    "3gp", "aac", "apng", "avif", "bmp", "flac", "gif", "ico", "jpeg",
-    "jpg", "m4a", "m4v", "mov", "mp3", "mp4", "oga", "ogg", "ogv",
-    "opus", "png", "svg", "tif", "tiff", "wav", "webm", "webp",
+    "3g2", "3gp", "aac", "aif", "aiff", "amr", "apng", "avi", "avif",
+    "bmp", "caf", "flac", "flv", "gif", "heic", "heif", "ico", "jfif",
+    "jif", "jpe", "jpeg", "jpg", "jxl", "m2ts", "m2v", "m4a", "m4v",
+    "mid", "midi", "mkv", "mov", "mp3", "mp4", "mpe", "mpeg", "mpga",
+    "mpg", "mts", "oga", "ogg", "ogv", "opus", "png", "svg", "tif",
+    "tiff", "ts", "wav", "webm", "webp", "wma", "wmv",
+}
+MEDIA_MIME_TYPES = {
+    "3g2": "video/3gpp2",
+    "3gp": "video/3gpp",
+    "aif": "audio/aiff",
+    "aiff": "audio/aiff",
+    "amr": "audio/amr",
+    "avi": "video/x-msvideo",
+    "caf": "audio/x-caf",
+    "flv": "video/x-flv",
+    "heic": "image/heic",
+    "heif": "image/heif",
+    "jfif": "image/jpeg",
+    "jif": "image/jpeg",
+    "jpe": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "jpg": "image/jpeg",
+    "jxl": "image/jxl",
+    "m2ts": "video/mp2t",
+    "m2v": "video/mpeg",
+    "mid": "audio/midi",
+    "midi": "audio/midi",
+    "mkv": "video/x-matroska",
+    "mov": "video/quicktime",
+    "mpe": "video/mpeg",
+    "mpeg": "video/mpeg",
+    "mpga": "audio/mpeg",
+    "mpg": "video/mpeg",
+    "mts": "video/mp2t",
+    "ts": "video/mp2t",
+    "wma": "audio/x-ms-wma",
+    "wmv": "video/x-ms-wmv",
 }
 _repo_cache = {"expires": 0, "branch": None}
 _tree_cache = {"expires": 0, "files": None, "directories": None}
@@ -246,6 +281,21 @@ def get_media_files():
     return get_project_tree()["files"]
 
 
+def media_content_type(path, upstream_type=""):
+    extension = path.rsplit(".", 1)[-1].lower()
+    guessed_type = MEDIA_MIME_TYPES.get(extension) or mimetypes.guess_type(path)[0]
+    if guessed_type:
+        return guessed_type
+
+    upstream_type = upstream_type.split(";", 1)[0].strip()
+    if upstream_type and upstream_type.lower() not in {
+        "application/octet-stream",
+        "binary/octet-stream",
+    }:
+        return upstream_type
+    return "application/octet-stream"
+
+
 def session_token(username, expires):
     payload = json.dumps(
         {"username": username, "expires": expires},
@@ -448,9 +498,9 @@ class GalleryHandler(BaseHTTPRequestHandler):
         try:
             with urlopen(request, timeout=30) as response:
                 self.send_response(response.status)
-                content_type = response.headers.get(
-                    "Content-Type",
-                    mimetypes.guess_type(path)[0] or "application/octet-stream",
+                content_type = media_content_type(
+                    path,
+                    response.headers.get("Content-Type", ""),
                 )
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Disposition", "inline")

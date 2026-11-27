@@ -589,15 +589,19 @@
   let activeRequest = null;
 
   const imageExtensions = new Set([
-    "apng", "avif", "bmp", "gif", "ico",
-    "jpeg", "jpg", "png", "svg", "tif",
-    "tiff", "webp"
+    "apng", "avif", "bmp", "gif", "heic", "heif", "ico",
+    "jfif", "jif", "jpe", "jpeg", "jpg", "jxl", "png",
+    "svg", "tif", "tiff", "webp"
   ]);
   const videoExtensions = new Set([
-    "3gp", "m4v", "mov", "mp4", "ogv", "webm"
+    "3g2", "3gp", "avi", "flv", "m2ts", "m2v", "m4v",
+    "mkv", "mov", "mp4", "mpe", "mpeg", "mpg", "mts",
+    "ogv", "ts", "webm", "wmv"
   ]);
   const audioExtensions = new Set([
-    "aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav"
+    "aac", "aif", "aiff", "amr", "caf", "flac", "m4a",
+    "mid", "midi", "mp3", "mpga", "oga", "ogg", "opus",
+    "wav", "wma"
   ]);
   const mediaExtensions = new Set([
     ...imageExtensions,
@@ -673,7 +677,7 @@
 
     const fallback = document.createElement("span");
     fallback.className = "image-fallback";
-    fallback.textContent = "This media file could not be previewed.";
+    fallback.textContent = "This format or its codec is not supported by this browser.";
 
     if (type === "image") {
       const img = document.createElement("img");
