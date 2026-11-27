@@ -316,6 +316,20 @@
       object-fit: contain;
     }
 
+    .image-expand {
+      display: grid;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      cursor: zoom-in;
+    }
+
+    .image-expand:hover { background: transparent; }
+
     .image-fallback {
       display: none;
       padding: 20px;
@@ -335,6 +349,79 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+
+    .image-modal {
+      width: min(1000px, calc(100vw - 32px));
+      max-width: none;
+      max-height: calc(100svh - 32px);
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid rgb(255 255 255 / 30%);
+      border-radius: 18px;
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 24px 80px rgb(0 0 0 / 28%);
+    }
+
+    .image-modal::backdrop {
+      background: rgb(17 21 17 / 76%);
+      backdrop-filter: blur(3px);
+    }
+
+    .modal-preview {
+      display: grid;
+      height: min(72svh, 760px);
+      min-height: 220px;
+      place-items: center;
+      overflow: hidden;
+      background: #f2f3ef;
+    }
+
+    .modal-preview img {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 1;
+      width: 40px;
+      min-height: 40px;
+      padding: 0;
+      border-radius: 50%;
+      background: rgb(25 29 25 / 76%);
+      font-size: 22px;
+      font-weight: 400;
+      line-height: 1;
+    }
+
+    .modal-close:hover { background: rgb(25 29 25 / 94%); }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      padding: 13px 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    .modal-api-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: var(--soft);
+      color: var(--accent-dark);
+      font-size: 12px;
+      font-weight: 650;
+      text-decoration: none;
+    }
+
+    .modal-api-link:hover { background: #dfe8dc; }
 
     .empty {
       display: none;
@@ -446,12 +533,26 @@
     <footer>Showing images found in the project folders.</footer>
   </main>
 
+  <dialog class="image-modal" id="image-modal" aria-label="Expanded image preview">
+    <button class="modal-close" id="modal-close" type="button" aria-label="Close image preview">×</button>
+    <div class="modal-preview">
+      <img id="modal-image" alt="">
+    </div>
+    <div class="modal-footer">
+      <a class="modal-api-link" id="modal-api-link" href="#" target="_blank" rel="noopener noreferrer">Open GitHub API ↗</a>
+    </div>
+  </dialog>
+
   <script>
   const loginScreen = document.querySelector("#login-screen");
   const loginForm = document.querySelector("#login-form");
   const loginButton = document.querySelector("#login-button");
   const loginMessage = document.querySelector("#login-message");
   const galleryApp = document.querySelector("#gallery-app");
+  const imageModal = document.querySelector("#image-modal");
+  const modalImage = document.querySelector("#modal-image");
+  const modalClose = document.querySelector("#modal-close");
+  const modalApiLink = document.querySelector("#modal-api-link");
   const notice = document.querySelector("#notice");
   const resultCount = document.querySelector("#result-count");
   const refreshButton = document.querySelector("#refresh-button");
@@ -462,6 +563,7 @@
   let currentImages = [];
   let activeFolder = "all";
   let activeRequest = null;
+  let activeBranch = "";
 
   const OWNER = "ggz2";
   const REPO = "data";
@@ -474,6 +576,17 @@
 
   function encodePath(path) {
     return path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  function openImage(path, src) {
+    const apiUrl = new URL(
+      `https://api.github.com/repos/${OWNER}/${REPO}/contents/${encodePath(path)}`
+    );
+    apiUrl.searchParams.set("ref", activeBranch);
+    modalImage.src = src;
+    modalImage.alt = `Expanded image from ${folderFor(path)}`;
+    modalApiLink.href = apiUrl.href;
+    imageModal.showModal();
   }
 
   function folderFor(path) {
@@ -500,6 +613,11 @@
     const preview = document.createElement("div");
     preview.className = "preview";
 
+    const expandButton = document.createElement("button");
+    expandButton.className = "image-expand";
+    expandButton.type = "button";
+    expandButton.setAttribute("aria-label", `Expand image from ${folderFor(path)}`);
+
     const img = document.createElement("img");
 
     // Resolve images relative to the website location.
@@ -512,16 +630,19 @@
     img.loading = "lazy";
     img.decoding = "async";
 
+    expandButton.append(img);
+    expandButton.addEventListener("click", () => openImage(path, img.src));
+
     const fallback = document.createElement("span");
     fallback.className = "image-fallback";
     fallback.textContent = "This image could not be previewed.";
 
     img.addEventListener("error", () => {
-      img.style.display = "none";
+      expandButton.style.display = "none";
       fallback.style.display = "block";
     }, { once: true });
 
-    preview.append(img, fallback);
+    preview.append(expandButton, fallback);
 
     const info = document.createElement("div");
     info.className = "card-info";
@@ -629,6 +750,7 @@
 
       const repoData = await repoResponse.json();
       const branch = repoData.default_branch;
+  activeBranch = branch;
 
       // Retrieve the complete repository file tree.
       const treeResponse = await fetch(
@@ -696,6 +818,10 @@
   }
 
   refreshButton.addEventListener("click", scanProject);
+  modalClose.addEventListener("click", () => imageModal.close());
+  imageModal.addEventListener("click", event => {
+    if (event.target === imageModal) imageModal.close();
+  });
 
   loginForm.addEventListener("submit", async event => {
     event.preventDefault();
