@@ -1,11 +1,11 @@
 {
-  "demoOnly": true,
+  "demoOnly": false,
   "securityNotice": "Public demo credentials and folder rules are not secure authentication. Files in the public GitHub repository remain publicly available.",
   "users": [
     {
       "username": "demo",
       "password": "gallery123",
-      "folders": [".", "107APPLE", "assets", "folda1", "moika"]
+      "folders": ["107", "assets"]
     },
     {
       "username": "assets",
