@@ -219,6 +219,12 @@
       margin: 50px 0 18px;
     }
 
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
     .result-title {
       margin: 0;
       font-size: 17px;
@@ -443,21 +449,6 @@
       border-top: 1px solid var(--line);
     }
 
-    .modal-api-link {
-      display: inline-flex;
-      align-items: center;
-      min-height: 36px;
-      padding: 0 12px;
-      border-radius: 8px;
-      background: var(--soft);
-      color: var(--accent-dark);
-      font-size: 12px;
-      font-weight: 650;
-      text-decoration: none;
-    }
-
-    .modal-api-link:hover { background: #dfe8dc; }
-
     .empty {
       display: none;
       margin-top: 20px;
@@ -528,7 +519,7 @@
         <button id="login-button" type="submit">Log in</button>
         <p class="login-message" id="login-message" role="status" aria-live="polite"></p>
       </form>
-      <p class="demo-hint">Demo accounts: <code>demo</code> / <code>gallery123</code> (all folders) and <code>assets-only</code> / <code>assets123</code> (assets only). Credentials and folder rules are public; they only filter what this gallery displays.</p>
+      <p class="demo-hint">Public demo only: <code>demo</code> / <code>gallery123</code> and <code>assets-only</code> / <code>assets123</code>. These shared credentials and folder rules are public, so this is not secure authentication. The server checks each gallery media request, but files in the public GitHub repository remain publicly available there.</p>
     </section>
   </main>
 
@@ -558,7 +549,10 @@
         <h2 class="result-title">Project media</h2>
         <span class="result-count" id="result-count">Scanning project folders…</span>
       </div>
-      <button id="refresh-button" type="button">Refresh</button>
+      <div class="toolbar-actions">
+        <button id="refresh-button" type="button">Refresh</button>
+        <button id="logout-button" type="button">Sign out</button>
+      </div>
     </section>
 
     <nav class="folder-tabs" id="folder-tabs" aria-label="Filter media by folder"></nav>
@@ -571,9 +565,6 @@
   <dialog class="image-modal" id="image-modal" aria-label="Expanded media preview">
     <button class="modal-close" id="modal-close" type="button" aria-label="Close media preview">×</button>
     <div class="modal-preview" id="modal-preview"></div>
-    <div class="modal-footer">
-      <a class="modal-api-link" id="modal-api-link" href="#" target="_blank" rel="noopener noreferrer">Open GitHub API ↗</a>
-    </div>
   </dialog>
 
   <script>
@@ -585,10 +576,10 @@
   const imageModal = document.querySelector("#image-modal");
   const modalPreview = document.querySelector("#modal-preview");
   const modalClose = document.querySelector("#modal-close");
-  const modalApiLink = document.querySelector("#modal-api-link");
   const notice = document.querySelector("#notice");
   const resultCount = document.querySelector("#result-count");
   const refreshButton = document.querySelector("#refresh-button");
+  const logoutButton = document.querySelector("#logout-button");
   const folderTabs = document.querySelector("#folder-tabs");
   const gallery = document.querySelector("#gallery");
   const empty = document.querySelector("#empty");
@@ -596,11 +587,6 @@
   let currentImages = [];
   let activeFolder = "all";
   let activeRequest = null;
-  let activeBranch = "";
-  let allowedFolders = [];
-
-  const OWNER = "ggz2";
-  const REPO = "data";
 
   const imageExtensions = new Set([
     "apng", "avif", "bmp", "gif", "ico",
@@ -632,11 +618,6 @@
   }
 
   function openMedia(path, src, type) {
-    const apiUrl = new URL(
-      `https://api.github.com/repos/${OWNER}/${REPO}/contents/${encodePath(path)}`
-    );
-    apiUrl.searchParams.set("ref", activeBranch);
-
     const player = document.createElement(type === "image" ? "img" : type);
     player.src = src;
     if (type === "image") {
@@ -650,7 +631,6 @@
 
     modalPreview.classList.toggle("audio-preview", type === "audio");
     modalPreview.replaceChildren(player);
-    modalApiLink.href = apiUrl.href;
     imageModal.showModal();
   }
 
@@ -671,44 +651,13 @@
     );
   }
 
-  function getAllowedFolders(user) {
-    if (!Array.isArray(user.folders)) {
-      throw new Error("This account has no folder list. Add a folders array in login.json.");
-    }
-
-    const folders = user.folders.map(folder =>
-      typeof folder === "string" ? folder.trim().replace(/^\/+|\/+$/g, "") : ""
-    );
-    const invalidFolder = folders.some(folder => {
-      if (folder === ".") return false;
-
-      const parts = folder.split("/");
-      return !folder ||
-        folder.includes("\\") ||
-        parts.some(part => !part || part === "." || part === "..");
-    });
-
-    if (invalidFolder) {
-      throw new Error("Folder entries must be valid project-relative paths, or \".\" for the project root.");
-    }
-
-    return [...new Set(folders)];
-  }
-
-  function isAllowedPath(path) {
-    return allowedFolders.some(folder => folder === "."
-      ? !path.includes("/")
-      : path.startsWith(`${folder}/`)
-    );
-  }
-
   function makeCard(path) {
     const card = document.createElement("article");
     card.className = "card";
     const type = mediaType(path);
     const src = new URL(
-      encodePath(path),
-      new URL(".", window.location.href)
+      `/media/${encodePath(path)}`,
+      window.location.origin
     ).href;
 
     const preview = document.createElement("div");
@@ -849,61 +798,30 @@
 
     resultCount.textContent = "Scanning project folders…";
     empty.classList.add("visible");
-    empty.textContent = "Searching GitHub repository…";
+    empty.textContent = "Loading assigned media…";
 
     gallery.replaceChildren();
     folderTabs.replaceChildren();
     showNotice("");
 
     try {
-      // Get repository information and default branch.
-      const repoResponse = await fetch(
-        `https://api.github.com/repos/${OWNER}/${REPO}`,
-        { signal }
-      );
-
-      if (!repoResponse.ok) {
-        throw new Error(
-          "Could not access the GitHub repository. Make sure it is public."
-        );
+      const response = await fetch("/api/files", {
+        signal,
+        cache: "no-store"
+      });
+      if (response.status === 401) {
+        loginScreen.hidden = false;
+        galleryApp.hidden = true;
+        throw new Error("Your demo session expired. Please log in again.");
       }
-
-      const repoData = await repoResponse.json();
-      const branch = repoData.default_branch;
-      activeBranch = branch;
-
-      // Retrieve the complete repository file tree.
-      const treeResponse = await fetch(
-        `https://api.github.com/repos/${OWNER}/${REPO}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-        { signal }
-      );
-
-      if (!treeResponse.ok) {
-        throw new Error("Could not retrieve the repository file tree.");
-      }
-
-      const treeData = await treeResponse.json();
-
-      if (treeData.truncated) {
-        throw new Error(
-          "The repository is too large for a complete recursive scan."
-        );
-      }
+      if (!response.ok) throw new Error("Could not retrieve assigned media.");
+      const data = await response.json();
 
       if (signal.aborted) return;
 
-      // Keep only supported media inside this user's assigned folders.
-      currentImages = treeData.tree
-        .filter(file => {
-          if (file.type !== "blob") return false;
-
-          const path = file.path;
-
-          const extension = path.split(".").pop().toLowerCase();
-
-          return isAllowedPath(path) && mediaExtensions.has(extension);
-        })
-        .map(file => file.path)
+      currentImages = data.files
+        .filter(path => typeof path === "string")
+        .filter(path => mediaExtensions.has(path.split(".").pop().toLowerCase()))
         .sort((a, b) => a.localeCompare(b));
 
       activeFolder = "all";
@@ -911,9 +829,7 @@
       renderTabs();
       renderImages();
 
-      if (allowedFolders.length === 0) {
-        showNotice("No folders are assigned to this account. Add folders to its entry in login.json.");
-      } else if (currentImages.length === 0) {
+      if (currentImages.length === 0) {
         showNotice("No supported media files were found in this account's assigned folders.");
       }
 
@@ -934,6 +850,24 @@
   }
 
   refreshButton.addEventListener("click", scanProject);
+  logoutButton.addEventListener("click", async () => {
+    logoutButton.disabled = true;
+    try {
+      const response = await fetch("/api/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not end the demo session.");
+      currentImages = [];
+      gallery.replaceChildren();
+      folderTabs.replaceChildren();
+      galleryApp.hidden = true;
+      loginScreen.hidden = false;
+      loginForm.reset();
+      loginMessage.textContent = "";
+    } catch {
+      showNotice("Could not sign out. Please try again.", "error");
+    } finally {
+      logoutButton.disabled = false;
+    }
+  });
   modalClose.addEventListener("click", () => imageModal.close());
   imageModal.addEventListener("click", event => {
     if (event.target === imageModal) imageModal.close();
@@ -953,27 +887,24 @@
     const password = document.querySelector("#login-password").value;
 
     try {
-      const loginUrl = new URL("login.json", new URL(".", window.location.href));
-      const response = await fetch(loginUrl, { cache: "no-store" });
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+        cache: "no-store"
+      });
 
-      if (!response.ok) {
-        throw new Error("Could not load login.json. Make sure it is beside index.html.");
-      }
-
-      const loginData = await response.json();
-      const users = Array.isArray(loginData.users) ? loginData.users : [];
-      const matchedUser = users.find(user =>
-        user.username === username && user.password === password
-      );
-
-      if (!matchedUser) {
+      if (response.status === 401) {
         loginMessage.textContent = "That username or password is incorrect.";
         document.querySelector("#login-password").value = "";
         document.querySelector("#login-password").focus();
         return;
       }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Could not check the demo login.");
+      }
 
-      allowedFolders = getAllowedFolders(matchedUser);
       loginScreen.hidden = true;
       galleryApp.hidden = false;
       scanProject();
@@ -984,6 +915,22 @@
       loginButton.textContent = "Log in";
     }
   });
+
+  async function restoreSession() {
+    try {
+      const response = await fetch("/api/session", { cache: "no-store" });
+      if (!response.ok) return;
+      const session = await response.json();
+      if (!session.authenticated) return;
+      loginScreen.hidden = true;
+      galleryApp.hidden = false;
+      scanProject();
+    } catch {
+      // Keep the login form available when session restoration is offline.
+    }
+  }
+
+  restoreSession();
   </script>
 </body>
 </html>

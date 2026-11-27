@@ -1,5 +1,6 @@
 {
   "demoOnly": true,
+  "securityNotice": "Public demo credentials and folder rules are not secure authentication. Files in the public GitHub repository remain publicly available.",
   "users": [
     {
       "username": "demo",
