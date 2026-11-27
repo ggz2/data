@@ -3,14 +3,14 @@
   "securityNotice": "Public demo credentials and folder rules are not secure authentication. Files in the public GitHub repository remain publicly available.",
   "users": [
     {
-      "username": "demo",
-      "password": "gallery123",
-      "folders": ["assets", "editing1", "editing2"]
+      "username": "master",
+      "password": "assets?",
+      "folders": ["assets", "editing", "tiktok", "screenshots", "gifs", "drawn"]
     },
     {
-      "username": "assets",
-      "password": "assets123",
-      "folders": ["assets"]
+      "username": "tiktok",
+      "password": "stickers123",
+      "folders": ["tiktok"]
     }
   ]
 }
