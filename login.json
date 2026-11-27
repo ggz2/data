@@ -8,7 +8,7 @@
       "folders": [".", "107APPLE", "assets", "folda1", "moika"]
     },
     {
-      "username": "assets-only",
+      "username": "assets",
       "password": "assets123",
       "folders": ["assets"]
     }
