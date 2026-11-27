@@ -601,7 +601,6 @@
 
   const OWNER = "ggz2";
   const REPO = "data";
-  const MEDIA_ROOTS = new Set(["assets", "folda1"]);
 
   const imageExtensions = new Set([
     "apng", "avif", "bmp", "gif", "ico",
@@ -681,23 +680,25 @@
       typeof folder === "string" ? folder.trim().replace(/^\/+|\/+$/g, "") : ""
     );
     const invalidFolder = folders.some(folder => {
+      if (folder === ".") return false;
+
       const parts = folder.split("/");
       return !folder ||
         folder.includes("\\") ||
-        !MEDIA_ROOTS.has(parts[0]) ||
         parts.some(part => !part || part === "." || part === "..");
     });
 
     if (invalidFolder) {
-      throw new Error("Folder entries must be valid paths inside assets/ or folda1/.");
+      throw new Error("Folder entries must be valid project-relative paths, or \".\" for the project root.");
     }
 
     return [...new Set(folders)];
   }
 
   function isAllowedPath(path) {
-    return allowedFolders.some(folder =>
-      path.startsWith(`${folder}/`)
+    return allowedFolders.some(folder => folder === "."
+      ? !path.includes("/")
+      : path.startsWith(`${folder}/`)
     );
   }
 

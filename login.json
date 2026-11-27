@@ -4,7 +4,7 @@
     {
       "username": "demo",
       "password": "gallery123",
-      "folders": ["assets", "folda1"]
+      "folders": [".", "107APPLE", "assets", "folda1", "moika"]
     },
     {
       "username": "assets-only",
