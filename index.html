@@ -37,6 +37,102 @@
       padding: 30px 0 64px;
     }
 
+    [hidden] { display: none !important; }
+
+    .login-screen {
+      display: grid;
+      min-height: 100svh;
+      padding: 24px;
+      place-items: center;
+    }
+
+    .login-card {
+      width: min(420px, 100%);
+      padding: 36px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: var(--paper);
+      box-shadow: 0 12px 40px rgb(28 38 28 / 6%);
+    }
+
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-bottom: 36px;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -.02em;
+    }
+
+    .login-heading { margin: 0 0 11px; }
+    .login-card .eyebrow { margin-bottom: 10px; }
+
+    .login-card h1 {
+      font-size: clamp(34px, 8vw, 42px);
+      letter-spacing: -.055em;
+    }
+
+    .login-copy {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .login-form {
+      display: grid;
+      gap: 16px;
+      margin-top: 26px;
+    }
+
+    .login-field {
+      display: grid;
+      gap: 7px;
+    }
+
+    .login-field label {
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .login-field input {
+      width: 100%;
+      min-height: 45px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      font-size: 14px;
+    }
+
+    .login-form button { width: 100%; margin-top: 2px; }
+
+    .login-message {
+      min-height: 18px;
+      margin: 0;
+      color: #82443a;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .demo-hint {
+      margin: 18px 0 0;
+      padding: 11px 12px;
+      border-radius: 9px;
+      background: var(--soft);
+      color: #596457;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .demo-hint code {
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
     header {
       display: flex;
       align-items: center;
@@ -267,6 +363,7 @@
 
     @media (max-width: 560px) {
       .shell { width: min(100% - 28px, 480px); padding-top: 20px; }
+      .login-card { padding: 28px 24px; }
       header { margin-bottom: 49px; }
       .gallery { grid-template-columns: 1fr; gap: 13px; }
       .preview { height: 250px; }
@@ -279,7 +376,41 @@
   </style>
 </head>
 <body>
-  <main class="shell">
+  <main class="login-screen" id="login-screen">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="login-brand">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
+            <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/>
+            <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity=".65"/>
+            <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor"/>
+          </svg>
+        </span>
+        Project Gallery
+      </div>
+      <p class="eyebrow">Demo access</p>
+      <div class="login-heading">
+        <h1 id="login-title">Welcome back</h1>
+        <p class="login-copy">Sign in to browse the project images.</p>
+      </div>
+      <form class="login-form" id="login-form">
+        <div class="login-field">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" autocomplete="username" required>
+        </div>
+        <div class="login-field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button id="login-button" type="submit">Log in</button>
+        <p class="login-message" id="login-message" role="status" aria-live="polite"></p>
+      </form>
+      <p class="demo-hint">Demo login: <code>demo</code> / <code>gallery123</code>. This is a visual demo only; the login information is public.</p>
+    </section>
+  </main>
+
+  <main class="shell" id="gallery-app" hidden>
     <header>
       <span class="mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none">
@@ -316,6 +447,11 @@
   </main>
 
   <script>
+  const loginScreen = document.querySelector("#login-screen");
+  const loginForm = document.querySelector("#login-form");
+  const loginButton = document.querySelector("#login-button");
+  const loginMessage = document.querySelector("#login-message");
+  const galleryApp = document.querySelector("#gallery-app");
   const notice = document.querySelector("#notice");
   const resultCount = document.querySelector("#result-count");
   const refreshButton = document.querySelector("#refresh-button");
@@ -561,7 +697,46 @@
 
   refreshButton.addEventListener("click", scanProject);
 
-  scanProject();
+  loginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    loginMessage.textContent = "";
+    loginButton.disabled = true;
+    loginButton.textContent = "Checking…";
+
+    const username = document.querySelector("#login-username").value.trim();
+    const password = document.querySelector("#login-password").value;
+
+    try {
+      const loginUrl = new URL("login.json", new URL(".", window.location.href));
+      const response = await fetch(loginUrl, { cache: "no-store" });
+
+      if (!response.ok) {
+        throw new Error("Could not load login.json. Make sure it is beside index.html.");
+      }
+
+      const loginData = await response.json();
+      const users = Array.isArray(loginData.users) ? loginData.users : [];
+      const validLogin = users.some(user =>
+        user.username === username && user.password === password
+      );
+
+      if (!validLogin) {
+        loginMessage.textContent = "That username or password is incorrect.";
+        document.querySelector("#login-password").value = "";
+        document.querySelector("#login-password").focus();
+        return;
+      }
+
+      loginScreen.hidden = true;
+      galleryApp.hidden = false;
+      scanProject();
+    } catch (error) {
+      loginMessage.textContent = error.message || "Could not check the demo login.";
+    } finally {
+      loginButton.disabled = false;
+      loginButton.textContent = "Log in";
+    }
+  });
   </script>
 </body>
 </html>

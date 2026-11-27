@@ -1,0 +1,9 @@
+{
+  "demoOnly": true,
+  "users": [
+    {
+      "username": "demo",
+      "password": "gallery123"
+    }
+  ]
+}
